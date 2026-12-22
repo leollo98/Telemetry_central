@@ -15,7 +15,9 @@ void ArduinoOTAInit() {
       .onStart([]() {
         update = true;
         stopServer();
-        updateTft();
+        ui_update_begin();
+        ui_loop();
+        Serial.println("[OTA] Tela de atualizacao exibida");
 
         String type;
         if (ArduinoOTA.getCommand() == U_FLASH)
@@ -29,14 +31,30 @@ void ArduinoOTAInit() {
       })
       .onEnd([]() { Serial.println("\nEnd"); })
       .onProgress([](unsigned int progress, unsigned int total) {
-        Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
-        updateTft(progress, total);
+        const uint8_t percent = total == 0 ? 0 : (progress * 100ULL) / total;
+        Serial.printf("Progress: %u%%\r", percent);
+        ui_update_progress(percent);
       })
       .onError([](ota_error_t error) {
         Serial.printf("Error[%u]: ", error);
-        updateTft(error);
-        delay(10000);
-        espRestartSafe();
+        const bool server_was_stopped = update;
+        const char* message = "Falha desconhecida na atualizacao OTA";
+        if (error == OTA_AUTH_ERROR) message = "Autenticacao OTA falhou";
+        else if (error == OTA_BEGIN_ERROR) message = "Inicio da OTA falhou";
+        else if (error == OTA_CONNECT_ERROR) message = "Conexao OTA falhou";
+        else if (error == OTA_RECEIVE_ERROR) message = "Recebimento OTA falhou";
+        else if (error == OTA_END_ERROR) message = "Finalizacao OTA falhou";
+        Serial.println(message);
+        ui_update_error(message);
+        for (uint16_t i = 0; i < 600; ++i) {
+          ui_loop();
+          delay(5);
+        }
+        ui_update_finish_error();
+        if (server_was_stopped) {
+          serverSetup();
+        }
+        update = false;
       });
   ArduinoOTA.begin();
 }

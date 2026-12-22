@@ -1,7 +1,6 @@
 #pragma once
 
 #include <Arduino.h>
-#define MAX_ITER 50
 
 #include <FastLED.h>
 

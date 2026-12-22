@@ -1,325 +1,186 @@
 #include <main.h>
 
-/// @brief variaveis de controle
-uint64_t tempo[] = {0, 0, 0, 0, 0};
-uint64_t aux[] = {0, 0, 0};
-float medido[6] = {0};
-float tempetura[2] = {0};
-enum error {
-  check,
-  inicio,
-  wire,
-  Sbmp,
-  Saht,
-  SlightMeter,
-  SlightMeter2,
-  connected,
-  ponto
-};
-bool reboot = false;
-bool update = false;
+#include <math.h>
+#include <esp_system.h>
 
-/// @brief sensores
-// #define SDA 8
-// #define SCL 9
-uint16_t light = 160;
-uint16_t luz = 0;
-uint16_t oldluz = 0;
-uint16_t valor[] = {0, 0, 0, 0, 0};
-BH1750 lightMeter(0x23);  // addr nc
-BH1750 lightMeter2(0x5C); // addr vcc
-MHZ19 myMHZ19;
-// TwoWire I2C = TwoWire(0);
-Adafruit_AHTX0 aht;
-Adafruit_BMP280 bmp;
+#include <sensors/sensors.h>
 
-void resetOnTime(struct tm timeinfo) {
-  if (timeinfo.tm_hour != 4) {
-    return;
-  }
-  if (timeinfo.tm_min != 0) {
-    return;
-  }
-  if (timeinfo.tm_sec < 5) {
-    return;
-  }
-  if (reboot == false) {
-    return;
-  }
-  espRestartSafe();
-}
+namespace {
+#ifdef SIMULATED_MODE
+constexpr uint16_t SENSOR_UPDATE_INTERVAL_MS = SIMULATED_UPDATE_INTERVAL_MS;
+#else
+constexpr uint16_t SENSOR_UPDATE_INTERVAL_MS = 100;
+#endif
 
+uint64_t schedule_ms[4] = {};
+uint64_t health_failure_count = 0;
+uint8_t display_brightness = DISPLAY_BACKLIGHT_MAX_LEVEL;
+bool reboot_at_night = false;
+String device_ip_address;
 
-
-void display_Error(error erro) {
-  uint64_t i = 0;
-  switch (erro) {
-  case inicio:
-    while (!WiFi.isConnected() && i < MAX_ITER) {
-      if (i == 0) {
-        display_WiFi_Error();
-      }
-      Serial.print(".");
-      delay(50);
-      i = i + 1;
-    }
-    Serial.println();
-    break;
-  case wire:
-    while (!Wire.begin() && i < MAX_ITER) {
-      if (i == 0) {
-        display_Wire_Error();
-      }
-      Serial.println("Wire problem");
-      delay(50);
-      i = i + 1;
-    }
-    break;
-  case Sbmp:
-    while (!bmp.begin() && i < MAX_ITER) {
-      if (i == 0) {
-        display_bmp_Error();
-      }
-      Serial.println("Error initialising bmp");
-      delay(100);
-
-      i = i + 1;
-    }
-    break;
-  case Saht:
-    while (!aht.begin() && i < MAX_ITER) {
-      if (i == 0) {
-        display_aht_Error();
-      }
-      Serial.println("Error initialising aht");
-      delay(100);
-
-      i = i + 1;
-    }
-    break;
-  case SlightMeter:
-    while (!lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE_2, 0x23) &&
-           i < MAX_ITER) {
-      if (i == 0) {
-        display_BH1750_Error('1');
-      }
-      Serial.println("Error initialising BH1750");
-      delay(100);
-
-      i = i + 1;
-    }
-    break;
-  case SlightMeter2:
-    while (!lightMeter2.begin(BH1750::CONTINUOUS_HIGH_RES_MODE_2, 0x5C) &&
-           i < MAX_ITER) {
-      if (i == 0) {
-        display_BH1750_Error('2');
-      }
-      Serial.println("Error initialising BH1750 2");
-      delay(100);
-      i = i + 1;
-    }
-    break;
-  case connected:
-    if (WiFi.status() != WL_CONNECTED) {
-      Serial.println("Wifi connection lost");
-      while (WiFi.status() != WL_CONNECTED && i < MAX_ITER) {
-        WiFi.disconnect(true, true);
-        if (i == 0) {
-          display_WiFi_Error();
-        }
-        delay(10);
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-        Serial.print(".");
-        delay(200);
-        i = i + 1;
-      }
-    }
-    break;
-  case check:
-    aux[2] += showErrorTft(0, !WiFi.isConnected());
-    aux[2] += showErrorTft(2, !bmp.begin());
-    aux[2] += showErrorTft(3, !aht.begin());
-    aux[2] += showErrorTft(4, !lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE_2, 0x23));
-    aux[2] += showErrorTft(5, !lightMeter2.begin(BH1750::CONTINUOUS_HIGH_RES_MODE_2, 0x5C));
-    break;
-  default:
-    break;
-    
-  }
-  
-  if (i > 0) {
-    fill_display();
-  }
-  if (i >= MAX_ITER)
-  {
+void resetOnTime(const tm& current_time) {
+  if (current_time.tm_hour == 4 && current_time.tm_min == 0 &&
+      current_time.tm_sec >= 5 && reboot_at_night) {
     espRestartSafe();
   }
-  if (aux[2] >= MAX_ITER) {
-    espRestartSafe();
-  }
-}
-
-/// @brief inicialização da TODOS os sensores
-void sensorsInit() {
-  Serial1.begin(9600, SERIAL_8N1, RX1, TX1);
-  myMHZ19.begin(Serial1);
-  myMHZ19.autoCalibration();
-
-  display_Error(wire);
-
-  display_Error(Sbmp);
-  Serial.println("BMP Init");
-  bmp.setSampling(Adafruit_BMP280::MODE_NORMAL,   /* Operating Mode. */
-                  Adafruit_BMP280::SAMPLING_X2,   /* Temp. oversampling */
-                  Adafruit_BMP280::SAMPLING_X16,  /* Pressure oversampling */
-                  Adafruit_BMP280::FILTER_X16,    /* Filtering. */
-                  Adafruit_BMP280::STANDBY_MS_1); /* Standby time. */
-  Serial.println("BMP Config");
-
-  display_Error(Saht);
-
-  Serial.println("aht Init");
-  display_Error(SlightMeter);
-
-  Serial.println("BH1750 Advanced begin");
-  display_Error(SlightMeter2);
-
-  Serial.println("BH1750 2 Advanced begin");
-  const char *ntpServer0 = "192.168.1.10";
-  const char *ntpServer1 = "pool.ntp.org";
-  const char *ntpServer2 = "ntp.br";
-  configTime(-10800, 0, ntpServer0, ntpServer1, ntpServer2);
 }
 
 void wifiInit() {
   WiFi.mode(WIFI_STA);
   delay(10);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  delay(10);
-  int16_t i = 0;
-  display_Error(inicio);
-}
 
-void pinDef() {
-  pinMode(LED_BUILTIN, OUTPUT);
-  pinMode(back, OUTPUT);
-  gpio_set_drive_capability((gpio_num_t)back, GPIO_DRIVE_CAP_MAX);
-  pinMode(TFT_RST, OUTPUT);
-  pinMode(TFT_CS, OUTPUT);
-  pinMode(TFT_DC, OUTPUT);
-  pinMode(SPI_SDA, OUTPUT);
-  pinMode(SPI_CLK, OUTPUT);
-  ledcSetup(0, 5e3, 8);
-  ledcAttachPin(back, 0);
-  ledcWrite(0, 255 - light);
-}
+  for (uint8_t attempt = 0; !WiFi.isConnected() && attempt < MAX_ITER;
+       ++attempt) {
+    if (attempt == 0) {
+      ui_show_message("Conectando ao Wi-Fi...");
+    }
+    ui_loop();
+    Serial.print('.');
+    delay(50);
+  }
 
-void timerinit() {
-  for (uint8_t i = 0; i < 4; i++) {
-    tempo[i] = millis();
+  Serial.println();
+  ui_clear_message();
+  const bool wifi_ok = WiFi.isConnected();
+  ui_set_status(wifi_ok, wifi_ok ? WiFi.RSSI() : -127);
+  if (!wifi_ok) {
+    espRestartSafe();
+  } else {
+    device_ip_address = WiFi.localIP().toString();
+    ui_set_ip_address(device_ip_address.c_str());
   }
 }
+
+void timerInit() {
+  const uint64_t now = millis();
+  for (uint8_t i = 0; i < 4; ++i) {
+    schedule_ms[i] = now;
+  }
+}
+
+void updateBacklight() {
+  float light_sum = medido[2] + medido[3];
+  if (!isfinite(light_sum) || light_sum < 0.0f) {
+    light_sum = 0.0f;
+  } else if (light_sum > DISPLAY_BACKLIGHT_MAX_LEVEL) {
+    light_sum = DISPLAY_BACKLIGHT_MAX_LEVEL;
+  }
+  const uint8_t target_brightness = static_cast<uint8_t>(light_sum + 0.5f);
+
+  if (display_brightness < target_brightness) {
+    ++display_brightness;
+  } else if (display_brightness > target_brightness) {
+    --display_brightness;
+  }
+  display_board_set_backlight(display_brightness);
+}
+
+void updateUiSensors() {
+  ui_update_sensors(medido[0], medido[5], medido[1] / 1e2, medido[4],
+                    medido[3], medido[2]);
+  ui_update_diagnostics(medido, tempetura, display_brightness,
+                        sensorsBmpAddress(), device_ip_address.c_str());
+}
+
+void checkSystemHealth() {
+  const bool wifi_ok = WiFi.isConnected();
+  ui_set_status(wifi_ok, wifi_ok ? WiFi.RSSI() : -127);
+  health_failure_count += !wifi_ok + sensorsCheck();
+  if (health_failure_count >= MAX_ITER) {
+    espRestartSafe();
+  }
+}
+
+void updateBatteryStatus() {
+  const float voltage = display_board_read_battery_voltage();
+  const bool valid = voltage > 0.5f;
+  if (!valid) {
+    ui_set_battery_status(0, false);
+    return;
+  }
+
+  const float min_voltage = SUPERCAP_MIN_VOLTAGE;
+  const float max_voltage = SUPERCAP_MAX_VOLTAGE;
+  float energy_fraction =
+      (voltage * voltage - min_voltage * min_voltage) /
+      (max_voltage * max_voltage - min_voltage * min_voltage);
+  if (energy_fraction < 0.0f) {
+    energy_fraction = 0.0f;
+  } else if (energy_fraction > 1.0f) {
+    energy_fraction = 1.0f;
+  }
+  ui_set_battery_status((uint8_t)(energy_fraction * 100.0f + 0.5f), true);
+}
+}  // namespace
+
+/// @brief Leituras compartilhadas com a interface e o servidor.
+float medido[6] = {};
+float tempetura[2] = {};
+bool update = false;
 
 void setup() {
   Serial.begin(115200);
   Serial.println("(┛ಠ_ಠ)┛彡┻━┻");
 
-  pinDef();
-  display_init();
+  if (!display_board_init()) {
+    while (true) {
+      delay(1000);
+    }
+  }
+
+  ui_init();
+  ui_set_status(false, -127);
+  ui_set_battery_status(0, false);
+  display_board_set_backlight(display_brightness);
+
   wifiInit();
   ArduinoOTAInit();
-  ArduinoOTA.handle();
   serverSetup();
-
   sensorsInit();
   fastledinit();
-  timerinit();
+  timerInit();
   Serial.println("init OK");
 }
 
-void controleBack() {
-  if (medido[2] < 2) {
-    if (medido[3] < 2) {
-      if (light != 0) {
-        light--;
-      }
-    }
-  }
-  if (medido[2] > 2) {
-    if (medido[3] > 2) {
-      if (light != 160) {
-        light++;
-      }
-    }
-  }
-  ledcWrite(0, 255 - light);
-  lightDisplay(light);
-}
-
-void medidaLuz() {
-  if (lightMeter.measurementReady()) {
-    medido[3] = lightMeter.readLightLevel();
-  }
-  if (lightMeter2.measurementReady()) {
-    medido[2] = lightMeter2.readLightLevel();
-  }
-}
-
-void pegaValores() {
-  sensors_event_t humidity, temperatura;
-  aht.getEvent(&humidity, &temperatura);
-  tempetura[0] = bmp.readTemperature();
-  tempetura[1] = temperatura.temperature;
-  medido[0] = tempetura[0];
-  // floorf((((tempetura[0] + tempetura[1]) / 2.0) + 0.5) * 100.0) / 100.0;
-  medido[0] = tempetura[1];
-  medido[1] = bmp.readPressure();
-  if (lightMeter.measurementReady()) {
-    medido[3] = lightMeter.readLightLevel();
-  }
-  if (lightMeter2.measurementReady()) {
-    medido[2] = lightMeter2.readLightLevel();
-  }
-  medido[4] = myMHZ19.getCO2();
-  medido[5] = humidity.relative_humidity;
-}
-
 void loop() {
-  long myMillis = millis();
+  const uint64_t now = millis();
 
   ArduinoOTA.handle();
-  if (tempo[0] + 15 <= myMillis) // controle luz da tela
-  {
-    controleBack();
-    ArduinoOTA.handle();
-    tempo[0] = tempo[0] + 15;
+  if (schedule_ms[0] + 15 <= now) {
+    updateBacklight();
+    schedule_ms[0] += 15;
   }
-  if (tempo[1] + 100 <= myMillis) {
+
+  if (schedule_ms[1] + SENSOR_UPDATE_INTERVAL_MS <= now) {
     ArduinoOTA.handle();
-    pegaValores();
-    display(medido[0], medido[1] / 1e2, medido[3], medido[5], medido[4]);
-    tempo[1] = tempo[1] + 100;
+    sensorsRead();
+    updateUiSensors();
+    schedule_ms[1] += SENSOR_UPDATE_INTERVAL_MS;
   }
-  if (tempo[2] + 500 <= myMillis) {
+
+  if (schedule_ms[2] + 500 <= now) {
     ArduinoOTA.handle();
-    medidaLuz();
+    sensorsReadLight();
+    updateBatteryStatus();
     onTimer();
     resetOnTime(localTime());
-    display_Error(check);
-    tempo[2] = tempo[2] + 500;
+    checkSystemHealth();
+    schedule_ms[2] += 500;
   }
-  if (tempo[3] + 4000 <= myMillis) {
-    ArduinoOTA.handle();
 
-    tempo[3] = tempo[3] + 4000;
-  }
-  if (tempo[4] + 600000 <= myMillis) {
+  if (schedule_ms[3] + 600000 <= now) {
     ArduinoOTA.handle();
-    reboot = true;
-    tempo[4] = tempo[4] + 600000;
+    reboot_at_night = true;
+    schedule_ms[3] += 600000;
   }
+
   while (update) {
     ArduinoOTA.handle();
+    ui_loop();
+    delay(5);
   }
+
+  ui_loop();
+  delay(5);
 }

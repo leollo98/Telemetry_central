@@ -1,31 +1,15 @@
 #pragma once
 
 #include <Arduino.h>
-#define MAX_ITER 50
+#include <WiFi.h>
 
-#include <leds/leds.h>
-#include <tft/tft.h>
-#include <servidor/servidor.h>
-#include <globals.h>
-#include <failsafe/failsafe.h>
+#include <config.h>
 #include <credenciais.h>
+#include <failsafe/failsafe.h>
+#include <globals.h>
+#include <leds/leds.h>
+#include <servidor/servidor.h>
+#include <ui/board.h>
+#include <ui/ui.h>
 
-#include "time.h"
-
-// sensors
-#include <Adafruit_AHTX0.h>
-#include <Adafruit_BMP280.h>
-#include <BH1750.h>
-#include <MHZ19.h>
-
-/// @brief data storage
-#include <Preferences.h>
-
-
-
-/// @brief tft
-#define back 37
-
-/// @brief sensores
-#define RX1 11
-#define TX1 12
+#include <time.h>

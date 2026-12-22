@@ -79,7 +79,7 @@ void handle_alarme(AsyncWebServerRequest *request) {
   int paramsNr = request->params();
   int ok = 0;
   for (int i = 0; i < paramsNr; i++) {
-    AsyncWebParameter *p = request->getParam(i);
+    const AsyncWebParameter *p = request->getParam(i);
     if (p->name() == "alarme") {
       if ((p->value()).toInt() < quantidadeAlarmes) {
         saveAlarme = (p->value()).toInt();
@@ -202,7 +202,7 @@ void handle_led_v2(AsyncWebServerRequest *request) {
   int paramsNr = request->params();
 
   for (int i = 0; i < paramsNr; i++) {
-    AsyncWebParameter *p = request->getParam(i);
+    const AsyncWebParameter *p = request->getParam(i);
     if (p->name() == "Fon") {
       FLED = true;
     }
