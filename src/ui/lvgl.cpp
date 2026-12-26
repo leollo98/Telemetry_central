@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <config.h>
 #include <ui/board.h>
 #include "ui.h"
@@ -121,8 +122,11 @@ static lv_obj_t* battery_fill;
 static lv_obj_t* battery_label;
 static lv_obj_t* message_label;
 static lv_obj_t* footer_label;
+static lv_obj_t* date_label;
+static lv_obj_t* time_label;
 static lv_obj_t* update_bar;
 static bool update_active = false;
+static uint32_t last_clock_update = 0;
 
 static const char* sensor_names[6] = {
 	"TEMPERATURA", "UMIDADE", "PRESSAO", "CO2", "LUZ LATERAL", "LUZ SUPERIOR"};
@@ -858,6 +862,18 @@ void ui_init() {
 
 	lv_obj_set_style_text_font(
 		footer_label, &lv_font_montserrat_12, 0);
+
+	date_label = lv_label_create(screen);
+	lv_label_set_text(date_label, "--/--/----");
+	lv_obj_align(date_label, LV_ALIGN_BOTTOM_LEFT, 10, -15);
+	lv_obj_set_style_text_color(date_label, lv_color_hex(COLOR_GRAY), 0);
+	lv_obj_set_style_text_font(date_label, &lv_font_montserrat_12, 0);
+
+	time_label = lv_label_create(screen);
+	lv_label_set_text(time_label, "--:--:--");
+	lv_obj_align(time_label, LV_ALIGN_BOTTOM_RIGHT, -10, -15);
+	lv_obj_set_style_text_color(time_label, lv_color_hex(COLOR_GRAY), 0);
+	lv_obj_set_style_text_font(time_label, &lv_font_montserrat_12, 0);
 }
 
 // =====================================================
@@ -1173,5 +1189,25 @@ void ui_update_finish_error() {
 }
 
 void ui_loop() {
+	const uint32_t tick = lv_tick_get();
+	if (date_label != nullptr && time_label != nullptr &&
+		(tick - last_clock_update >= 1000 || last_clock_update == 0)) {
+		last_clock_update = tick;
+		const time_t now = time(nullptr);
+		if (now >= 1700000000) {
+			struct tm local_time;
+			if (localtime_r(&now, &local_time) != nullptr) {
+				lv_label_set_text_fmt(date_label, "%02d/%02d/%04d",
+									  local_time.tm_mday, local_time.tm_mon + 1,
+								  local_time.tm_year + 1900);
+				lv_label_set_text_fmt(time_label, "%02d:%02d:%02d",
+									  local_time.tm_hour, local_time.tm_min,
+								  local_time.tm_sec);
+			}
+		} else {
+			lv_label_set_text(date_label, "--/--/----");
+			lv_label_set_text(time_label, "--:--:--");
+		}
+	}
 	lv_timer_handler();
 }
