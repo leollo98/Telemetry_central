@@ -61,6 +61,11 @@ void logBmp280I2cProbe(uint8_t address) {
                 address, chip_id);
 }
 
+bool i2cDeviceResponds(uint8_t address) {
+  sensorWire.beginTransmission(address);
+  return sensorWire.endTransmission() == 0;
+}
+
 template <typename BeginFunction>
 bool retrySensorInit(const char* error_message, uint16_t retry_delay_ms,
                      BeginFunction begin_function) {
@@ -227,10 +232,11 @@ uint8_t sensorsCheck() {
 #else
   const bool bmp_ok = beginBmp280();
   const bool aht_ok = temperature_humidity_sensor.begin(&sensorWire);
-  const bool light_1_ok = light_meter_1.begin(
-      BH1750::CONTINUOUS_HIGH_RES_MODE_2, 0x23, &sensorWire);
-  const bool light_2_ok = light_meter_2.begin(
-      BH1750::CONTINUOUS_HIGH_RES_MODE_2, 0x5C, &sensorWire);
+  // Do not call BH1750::begin() here: it restarts the continuous conversion
+  // and its readiness timer. This health check runs every 500 ms, so probing
+  // the I2C addresses avoids interrupting normal light measurements.
+  const bool light_1_ok = i2cDeviceResponds(0x23);
+  const bool light_2_ok = i2cDeviceResponds(0x5C);
 
   ui_set_sensor_status(0, aht_ok);
   ui_set_sensor_status(1, aht_ok);

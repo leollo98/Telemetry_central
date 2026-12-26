@@ -34,6 +34,9 @@ void ArduinoOTAInit() {
         const uint8_t percent = total == 0 ? 0 : (progress * 100ULL) / total;
         Serial.printf("Progress: %u%%\r", percent);
         ui_update_progress(percent);
+        // ArduinoOTA.handle() permanece ocupado durante a gravação; atualize
+        // o LVGL aqui para que a porcentagem apareça durante a transferência.
+        ui_loop();
       })
       .onError([](ota_error_t error) {
         Serial.printf("Error[%u]: ", error);

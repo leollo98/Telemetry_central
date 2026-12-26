@@ -13,10 +13,10 @@ temperatura_caixa %TEMP_ESP%
 pressao_atm %PRESSAO%
 # luz_sup luz medida em cima da caixa
 # TYPE luz_sup gauge
-luz_sup %LUZ1%
+luz_sup %LUZ_SUPERIOR%
 # luz_lat luz medida do lado da caixa
 # TYPE luz_lat gauge
-luz_lat %LUZ2%
+luz_lat %LUZ_LATERAL%
 # co2 co2 do quarto
 # TYPE co2 gauge
 co2 %CO2%

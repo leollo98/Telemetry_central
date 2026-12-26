@@ -24,8 +24,8 @@ const char BASE_HTML[] = R"rawliteral(
     <h4>Temperatura caixa: </h4><h3>%TEMP_CAIXA%</h3>
     <h4>Temperatura ESP32: </h4><h3>%TEMP_ESP%</h3>
     <h4>Pressão: </h4><h3>%PRESSAO% Pa</h3>
-    <h4>Luz1: </h4><h3>%LUZ1% Lux</h3>
-    <h4>Luz2: </h4><h3>%LUZ2% Lux</h3>
+    <h4>Luz lateral: </h4><h3>%LUZ_LATERAL% Lux</h3>
+    <h4>Luz superior: </h4><h3>%LUZ_SUPERIOR% Lux</h3>
     <h4>CO2: </h4><h3>%CO2% ppm</h3>
     <h4>Humidade: </h4><h3>%HUMIDADE%</h3>
 </body>

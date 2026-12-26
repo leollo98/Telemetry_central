@@ -1,5 +1,6 @@
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include <config.h>
 #include <ui/board.h>
@@ -13,18 +14,21 @@
 #define SCREEN_H 320
 
 #define CARD_W 145
-#define CARD_H 96
+#define CARD_H 78
 
 #define CARD_X1 10
 #define CARD_X2 167
 #define CARD_X3 324
 
-#define CARD_Y1 76
-#define CARD_Y2 182
+#define CARD_Y1 82
+#define CARD_Y2 185
 
-#define HISTORY_POINTS 20
-#define HISTORY_INTERVAL 1000
-#define DETAIL_HISTORY_POINTS 60
+#define HISTORY_INTERVAL 300000UL
+#define DETAIL_HISTORY_POINTS 73
+#define DYNAMIC_RANGE_READY_POINTS 37
+#define DYNAMIC_RANGE_POINTS 25
+#define WEATHER_SAMPLE_INTERVAL HISTORY_INTERVAL
+#define WEATHER_TREND_SAMPLES 37
 
 // =====================================================
 // CORES
@@ -46,7 +50,7 @@
 // LIMITES DOS GRÁFICOS
 // =====================================================
 
-static const float history_min[6] = {
+static const float default_history_min[6] = {
 	0,	  // Temperatura
 	0,	  // Umidade
 	900,  // Pressão (hPa)
@@ -55,7 +59,7 @@ static const float history_min[6] = {
 	0	  // Luz 2
 };
 
-static const float history_max[6] = {
+static const float default_history_max[6] = {
 	50,	   // Temperatura
 	100,   // Umidade
 	1100,  // Pressão (hPa)
@@ -74,9 +78,11 @@ static lv_obj_t* sensor_value[6];
 static lv_obj_t* sensor_title[6];
 static lv_obj_t* sensor_unit[6];
 
-static lv_obj_t* sensor_chart[6];
-static lv_chart_series_t* sensor_series[6];
 static lv_obj_t* sensor_status[6];
+static lv_obj_t* sensor_icon[6];
+static lv_obj_t* thermometer_stem;
+static lv_obj_t* thermometer_bulb;
+static lv_obj_t* thermometer_mercury;
 
 static lv_obj_t* detail_view;
 static lv_obj_t* diagnostic_view;
@@ -87,6 +93,7 @@ static uint8_t last_ota_percent = 255;
 static lv_obj_t* detail_title;
 static lv_obj_t* detail_value;
 static lv_obj_t* detail_stats;
+static lv_obj_t* weather_label;
 static lv_obj_t* detail_sensor_status;
 static lv_obj_t* detail_chart;
 static lv_chart_series_t* detail_series;
@@ -97,6 +104,13 @@ static bool sensor_healthy[6] = {};
 static float history_values[6][DETAIL_HISTORY_POINTS] = {};
 static uint8_t history_count = 0;
 static uint8_t history_next = 0;
+static float pressure_trend_history[WEATHER_TREND_SAMPLES] = {};
+static uint8_t pressure_trend_count = 0;
+static uint8_t pressure_trend_next = 0;
+static uint32_t pressure_trend_last_sample = 0;
+static bool pressure_trend_started = false;
+static char weather_summary[96] = "Tendencia: coletando dados por ate 3 h";
+static uint32_t weather_summary_color = COLOR_GRAY;
 
 static lv_obj_t* status_label;
 static lv_obj_t* wifi_arcs[3];
@@ -111,13 +125,58 @@ static lv_obj_t* update_bar;
 static bool update_active = false;
 
 static const char* sensor_names[6] = {
-	"TEMPERATURA", "UMIDADE", "PRESSAO", "CO2", "LUZ 01", "LUZ 02"};
+	"TEMPERATURA", "UMIDADE", "PRESSAO", "CO2", "LUZ LATERAL", "LUZ SUPERIOR"};
 static const char* sensor_units[6] = {"C", "%", "hPa", "ppm", "lux", "lux"};
 static const uint32_t sensor_colors[6] = {
 	COLOR_TEMP, COLOR_HUMID, COLOR_PRESS, COLOR_CO2, COLOR_LIGHT1, COLOR_LIGHT2};
+static const char* sensor_icons[6] = {
+	"", LV_SYMBOL_TINT, LV_SYMBOL_UP LV_SYMBOL_DOWN, "CO2",
+	LV_SYMBOL_EYE_OPEN, LV_SYMBOL_EYE_OPEN};
+
+static uint32_t sensor_value_color(uint8_t index, float value) {
+	if (!isfinite(value)) {
+		return sensor_colors[index];
+	}
+	if (index == 0) {
+		if (value < 22.0f) return 0x22D3EE;
+		if (value > 26.0f) return 0xF97316;
+		return 0x34D399;
+	}
+	if (index == 1) {
+		if (value < 35.0f) return 0xF97316;
+		if (value > 80.0f) return 0x3B82F6;
+		return 0x34D399;
+	}
+	return sensor_colors[index];
+}
+
+static void update_condition_icon(uint8_t index, float value) {
+	if (index > 1 || sensor_icon[index] == nullptr || index == 0) {
+		return;
+	}
+	if (!isfinite(value)) {
+		lv_label_set_text(sensor_icon[index], "");
+		return;
+	}
+
+	if (value < 35.0f) {
+		lv_label_set_text(sensor_icon[index],
+						  LV_SYMBOL_BULLET LV_SYMBOL_BULLET LV_SYMBOL_BULLET);
+	} else {
+		lv_label_set_text(sensor_icon[index], LV_SYMBOL_TINT);
+	}
+}
 
 static void show_sensor_detail(uint8_t index);
 static void update_detail_values();
+
+static void create_section_label(const char* text, uint16_t x, uint16_t y) {
+	lv_obj_t* label = lv_label_create(screen);
+	lv_label_set_text(label, text);
+	lv_obj_set_pos(label, x, y);
+	lv_obj_set_style_text_color(label, lv_color_hex(COLOR_GRAY), 0);
+	lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+}
 
 static void diagnostic_gesture_event(lv_event_t* event) {
 	LV_UNUSED(event);
@@ -203,7 +262,7 @@ static void create_sensor_card(
 	sensor_status[index] = lv_obj_create(card);
 	make_sensor_object_clickable(sensor_status[index], index);
 	lv_obj_set_size(sensor_status[index], 8, 8);
-	lv_obj_set_pos(sensor_status[index], CARD_W - 18, 10);
+	lv_obj_set_pos(sensor_status[index], CARD_W - 18, 8);
 	lv_obj_set_style_radius(sensor_status[index], LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_bg_color(sensor_status[index], lv_color_hex(COLOR_GRAY), 0);
 	lv_obj_set_style_bg_opa(sensor_status[index], LV_OPA_COVER, 0);
@@ -229,6 +288,58 @@ static void create_sensor_card(
 		sensor_title[index],
 		&lv_font_montserrat_12, 0);
 
+	if (index == 0) {
+		// Desenha o termômetro com formas LVGL para não depender de um glifo
+		// que pode não existir na fonte de símbolos instalada.
+		sensor_icon[index] = lv_obj_create(card);
+		make_sensor_object_clickable(sensor_icon[index], index);
+		lv_obj_set_size(sensor_icon[index], 35, 40);
+		lv_obj_set_pos(sensor_icon[index], CARD_W - 43, 27);
+		lv_obj_set_style_bg_opa(sensor_icon[index], LV_OPA_TRANSP, 0);
+		lv_obj_set_style_border_width(sensor_icon[index], 0, 0);
+		lv_obj_set_style_pad_all(sensor_icon[index], 0, 0);
+		lv_obj_clear_flag(sensor_icon[index], LV_OBJ_FLAG_SCROLLABLE);
+
+		thermometer_stem = lv_obj_create(sensor_icon[index]);
+		make_sensor_object_clickable(thermometer_stem, index);
+		lv_obj_set_size(thermometer_stem, 9, 25);
+		lv_obj_set_pos(thermometer_stem, 13, 2);
+		lv_obj_set_style_radius(thermometer_stem, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_bg_opa(thermometer_stem, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_border_width(thermometer_stem, 2, 0);
+		lv_obj_set_style_border_color(thermometer_stem, lv_color_hex(color), 0);
+		lv_obj_set_style_pad_all(thermometer_stem, 0, 0);
+
+		thermometer_bulb = lv_obj_create(sensor_icon[index]);
+		make_sensor_object_clickable(thermometer_bulb, index);
+		lv_obj_set_size(thermometer_bulb, 17, 17);
+		lv_obj_set_pos(thermometer_bulb, 9, 19);
+		lv_obj_set_style_radius(thermometer_bulb, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_bg_color(thermometer_bulb, lv_color_hex(color), 0);
+		lv_obj_set_style_bg_opa(thermometer_bulb, LV_OPA_COVER, 0);
+		lv_obj_set_style_border_width(thermometer_bulb, 0, 0);
+		lv_obj_set_style_pad_all(thermometer_bulb, 0, 0);
+
+		thermometer_mercury = lv_obj_create(sensor_icon[index]);
+		make_sensor_object_clickable(thermometer_mercury, index);
+		lv_obj_set_size(thermometer_mercury, 3, 13);
+		lv_obj_set_pos(thermometer_mercury, 16, 10);
+		lv_obj_set_style_radius(thermometer_mercury, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_bg_color(thermometer_mercury, lv_color_hex(color), 0);
+		lv_obj_set_style_bg_opa(thermometer_mercury, LV_OPA_COVER, 0);
+		lv_obj_set_style_border_width(thermometer_mercury, 0, 0);
+		lv_obj_set_style_pad_all(thermometer_mercury, 0, 0);
+	} else {
+		sensor_icon[index] = lv_label_create(card);
+		make_sensor_object_clickable(sensor_icon[index], index);
+		lv_obj_set_pos(sensor_icon[index], CARD_W - 43, 29);
+		lv_obj_set_width(sensor_icon[index], 35);
+		lv_obj_set_style_text_align(sensor_icon[index], LV_TEXT_ALIGN_CENTER, 0);
+		lv_obj_set_style_text_color(sensor_icon[index], lv_color_hex(color), 0);
+		lv_obj_set_style_text_font(sensor_icon[index], &lv_font_montserrat_20, 0);
+		lv_label_set_text(sensor_icon[index], sensor_icons[index]);
+	}
+
 	// Valor
 	sensor_value[index] = lv_label_create(card);
 	make_sensor_object_clickable(sensor_value[index], index);
@@ -237,7 +348,7 @@ static void create_sensor_card(
 		sensor_value[index], "--");
 
 	lv_obj_set_pos(
-		sensor_value[index], 10, 33);
+		sensor_value[index], 10, 28);
 
 	lv_obj_set_width(
 		sensor_value[index], 78);
@@ -258,7 +369,7 @@ static void create_sensor_card(
 		sensor_unit[index], unit);
 
 	lv_obj_set_pos(
-		sensor_unit[index], 10, 72);
+		sensor_unit[index], 10, 58);
 
 	lv_obj_set_style_text_color(
 		sensor_unit[index],
@@ -268,82 +379,6 @@ static void create_sensor_card(
 		sensor_unit[index],
 		&lv_font_montserrat_12, 0);
 
-	// Gráfico
-	sensor_chart[index] = lv_chart_create(card);
-	make_sensor_object_clickable(sensor_chart[index], index);
-
-	lv_obj_set_size(
-		sensor_chart[index], 48, 38);
-
-	lv_obj_set_pos(
-		sensor_chart[index], 88, 42);
-
-	lv_chart_set_type(
-		sensor_chart[index],
-		LV_CHART_TYPE_LINE);
-
-	lv_chart_set_point_count(
-		sensor_chart[index],
-		HISTORY_POINTS);
-
-	lv_chart_set_range(
-		sensor_chart[index],
-		LV_CHART_AXIS_PRIMARY_Y,
-		0, 100);
-
-	lv_chart_set_div_line_count(
-		sensor_chart[index], 0, 0);
-
-	lv_chart_set_update_mode(
-		sensor_chart[index],
-		LV_CHART_UPDATE_MODE_SHIFT);
-
-	// Fundo transparente
-	lv_obj_set_style_bg_opa(
-		sensor_chart[index],
-		LV_OPA_TRANSP,
-		LV_PART_MAIN);
-
-	lv_obj_set_style_border_width(
-		sensor_chart[index],
-		0,
-		LV_PART_MAIN);
-
-	lv_obj_set_style_pad_all(
-		sensor_chart[index],
-		0,
-		LV_PART_MAIN);
-
-	// Remove linhas de grade e bordas dos eixos
-	lv_obj_set_style_line_width(
-		sensor_chart[index],
-		0,
-		LV_PART_MAIN);
-
-	lv_obj_set_style_line_width(
-		sensor_chart[index],
-		2,
-		LV_PART_ITEMS);
-
-	lv_obj_set_style_size(
-		sensor_chart[index],
-		0,
-		0,
-		LV_PART_INDICATOR);
-
-	// Série
-	sensor_series[index] = lv_chart_add_series(
-		sensor_chart[index],
-		lv_color_hex(color),
-		LV_CHART_AXIS_PRIMARY_Y);
-
-	// Inicializa o gráfico no centro
-	for (uint8_t i = 0; i < HISTORY_POINTS; i++) {
-		lv_chart_set_next_value(
-			sensor_chart[index],
-			sensor_series[index],
-			50);
-	}
 }
 
 static void create_diagnostic_view() {
@@ -460,9 +495,16 @@ static void create_detail_view() {
 	lv_obj_set_style_text_font(detail_stats, &lv_font_montserrat_12, 0);
 	lv_obj_set_style_text_color(detail_stats, lv_color_hex(COLOR_GRAY), 0);
 
+	weather_label = lv_label_create(detail_view);
+	lv_obj_set_pos(weather_label, 24, 126);
+	lv_obj_set_width(weather_label, 430);
+	lv_obj_set_style_text_font(weather_label, &lv_font_montserrat_12, 0);
+	lv_obj_set_style_text_color(weather_label, lv_color_hex(COLOR_GRAY), 0);
+	lv_obj_add_flag(weather_label, LV_OBJ_FLAG_HIDDEN);
+
 	detail_chart = lv_chart_create(detail_view);
-	lv_obj_set_size(detail_chart, 442, 170);
-	lv_obj_set_pos(detail_chart, 19, 137);
+	lv_obj_set_size(detail_chart, 442, 153);
+	lv_obj_set_pos(detail_chart, 19, 154);
 	lv_chart_set_type(detail_chart, LV_CHART_TYPE_LINE);
 	lv_obj_clear_flag(detail_chart, LV_OBJ_FLAG_SCROLLABLE);
 	lv_chart_set_point_count(detail_chart, DETAIL_HISTORY_POINTS);
@@ -489,22 +531,61 @@ static int32_t detail_chart_value(float value) {
 	return (int32_t)lroundf(value * 10.0f);
 }
 
+static void detail_chart_range(uint8_t index, float* minimum, float* maximum) {
+	*minimum = default_history_min[index];
+	*maximum = default_history_max[index];
+	if (history_count < DYNAMIC_RANGE_READY_POINTS) {
+		return;
+	}
+
+	const uint8_t first = (history_next + DETAIL_HISTORY_POINTS -
+						DYNAMIC_RANGE_POINTS) % DETAIL_HISTORY_POINTS;
+	bool found_value = false;
+	for (uint8_t i = 0; i < DYNAMIC_RANGE_POINTS; ++i) {
+		const float value = history_values[index][(first + i) % DETAIL_HISTORY_POINTS];
+		if (!isfinite(value)) {
+			continue;
+		}
+		if (!found_value || value < *minimum) {
+			*minimum = value;
+		}
+		if (!found_value || value > *maximum) {
+			*maximum = value;
+		}
+		found_value = true;
+	}
+	if (!found_value) {
+		*minimum = default_history_min[index];
+		*maximum = default_history_max[index];
+	} else if (*minimum == *maximum) {
+		const float padding = fmaxf(fabsf(*minimum) * 0.05f, 1.0f);
+		*minimum -= padding;
+		*maximum += padding;
+	}
+}
+
 static void refresh_detail_chart() {
 	if (selected_sensor < 0 || detail_chart == nullptr) {
 		return;
 	}
 
 	const uint8_t index = (uint8_t)selected_sensor;
+	float minimum;
+	float maximum;
+	detail_chart_range(index, &minimum, &maximum);
 	lv_chart_set_range(
 		detail_chart, LV_CHART_AXIS_PRIMARY_Y,
-		detail_chart_value(history_min[index]),
-		detail_chart_value(history_max[index]));
+		detail_chart_value(minimum), detail_chart_value(maximum));
+	lv_chart_set_point_count(detail_chart, DETAIL_HISTORY_POINTS);
 	lv_chart_set_all_values(
-		detail_chart, detail_series, detail_chart_value(history_min[index]));
+		detail_chart, detail_series, detail_chart_value(minimum));
 
-	const uint8_t oldest = (history_next + DETAIL_HISTORY_POINTS - history_count) %
+	const uint8_t point_count = history_count < DETAIL_HISTORY_POINTS
+		? history_count
+		: DETAIL_HISTORY_POINTS;
+	const uint8_t oldest = (history_next + DETAIL_HISTORY_POINTS - point_count) %
 					   DETAIL_HISTORY_POINTS;
-	for (uint8_t i = 0; i < history_count; ++i) {
+	for (uint8_t i = 0; i < point_count; ++i) {
 		const uint8_t point = (oldest + i) % DETAIL_HISTORY_POINTS;
 		if (!isfinite(history_values[index][point])) {
 			continue;
@@ -522,6 +603,15 @@ static void update_detail_values() {
 	}
 
 	const uint8_t index = (uint8_t)selected_sensor;
+	if (weather_label != nullptr && index == 2) {
+		lv_label_set_text(weather_label, weather_summary);
+		lv_obj_set_style_text_color(weather_label, lv_color_hex(weather_summary_color), 0);
+	}
+	const float value = has_sensor_values ? current_values[index] : NAN;
+	const uint32_t value_color = sensor_value_color(index, value);
+	lv_obj_set_style_text_color(detail_title, lv_color_hex(value_color), 0);
+	lv_obj_set_style_text_color(detail_value, lv_color_hex(value_color), 0);
+	lv_chart_set_series_color(detail_chart, detail_series, lv_color_hex(value_color));
 	if (!has_sensor_values) {
 		lv_label_set_text(detail_value, "--");
 		lv_label_set_text(detail_stats, "Aguardando amostras do sensor...");
@@ -553,7 +643,7 @@ static void update_detail_values() {
 
 	if (valid_count > 0) {
 		lv_label_set_text_fmt(detail_stats,
-						  "MIN %.1f   MEDIA %.1f   MAX %.1f   |   ULTIMOS %u s",
+						  "MIN %.1f   MEDIA %.1f   MAX %.1f   |   %u PONTOS, 5 MIN CADA",
 						  minimum, total / valid_count, maximum, valid_count);
 	} else {
 		lv_label_set_text(detail_stats, "Aguardando amostras do sensor...");
@@ -565,6 +655,11 @@ static void show_sensor_detail(uint8_t index) {
 		return;
 	}
 	selected_sensor = index;
+	if (index == 2) {
+		lv_obj_clear_flag(weather_label, LV_OBJ_FLAG_HIDDEN);
+	} else {
+		lv_obj_add_flag(weather_label, LV_OBJ_FLAG_HIDDEN);
+	}
 	lv_label_set_text(detail_title, sensor_names[index]);
 	lv_obj_set_style_text_color(
 		detail_title, lv_color_hex(sensor_colors[index]), 0);
@@ -713,7 +808,10 @@ void ui_init() {
 	lv_obj_set_style_text_font(message_label, &lv_font_montserrat_12, 0);
 	lv_obj_add_flag(message_label, LV_OBJ_FLAG_HIDDEN);
 
-	// CARTÕES
+	// GRUPOS DE MEDICAO E CARTOES
+	create_section_label("CLIMA", 10, 62);
+	create_section_label("QUALIDADE DO AR", 10, 165);
+	create_section_label("ILUMINACAO", CARD_X2, 165);
 
 	create_sensor_card(
 		0, "TEMPERATURA", "C",
@@ -732,11 +830,11 @@ void ui_init() {
 		CARD_X1, CARD_Y2, COLOR_CO2);
 
 	create_sensor_card(
-		4, "LUZ 01", "lux",
+		4, "LUZ LAT.", "lux",
 		CARD_X2, CARD_Y2, COLOR_LIGHT1);
 
 	create_sensor_card(
-		5, "LUZ 02", "lux",
+		5, "LUZ SUP.", "lux",
 		CARD_X3, CARD_Y2, COLOR_LIGHT2);
 
 	create_detail_view();
@@ -768,26 +866,6 @@ void ui_init() {
 
 static void add_history_sample(
 	const float values[6]) {
-	for (uint8_t i = 0; i < 6; i++) {
-		if (!isfinite(values[i])) {
-			continue;
-		}
-
-		float normalized =
-			(values[i] - history_min[i]) /
-			(history_max[i] - history_min[i]) * 100.0f;
-
-		if (normalized < 0)
-			normalized = 0;
-		if (normalized > 100)
-			normalized = 100;
-
-		lv_chart_set_next_value(
-			sensor_chart[i],
-			sensor_series[i],
-			(int32_t)normalized);
-	}
-
 	const uint8_t sample_index = history_next;
 	for (uint8_t i = 0; i < 6; ++i) {
 		history_values[i][sample_index] = values[i];
@@ -798,12 +876,67 @@ static void add_history_sample(
 	}
 
 	if (selected_sensor >= 0) {
-		const uint8_t index = (uint8_t)selected_sensor;
-		lv_chart_set_next_value(
-			detail_chart, detail_series,
-			isfinite(values[index]) ? detail_chart_value(values[index])
-									: LV_CHART_POINT_NONE);
+		if (history_count >= DYNAMIC_RANGE_READY_POINTS) {
+			refresh_detail_chart();
+		} else {
+			const uint8_t index = (uint8_t)selected_sensor;
+			lv_chart_set_next_value(
+				detail_chart, detail_series,
+				isfinite(values[index]) ? detail_chart_value(values[index])
+										: LV_CHART_POINT_NONE);
+		}
 		update_detail_values();
+	}
+}
+
+static void add_pressure_trend_sample(float pressure_hpa, float humidity) {
+	const uint32_t now = lv_tick_get();
+	if (pressure_trend_started &&
+		(uint32_t)(now - pressure_trend_last_sample) < WEATHER_SAMPLE_INTERVAL) {
+		return;
+	}
+
+	pressure_trend_history[pressure_trend_next] = pressure_hpa;
+	pressure_trend_next = (pressure_trend_next + 1) % WEATHER_TREND_SAMPLES;
+	if (pressure_trend_count < WEATHER_TREND_SAMPLES) {
+		++pressure_trend_count;
+	}
+	pressure_trend_last_sample = now;
+	pressure_trend_started = true;
+
+	if (pressure_trend_count < WEATHER_TREND_SAMPLES) {
+		snprintf(weather_summary, sizeof(weather_summary),
+				 "Tendencia: coletando dados por ate 3 h (%u/37 amostras)",
+				 pressure_trend_count);
+		weather_summary_color = COLOR_GRAY;
+		return;
+	}
+
+	const float oldest_pressure = pressure_trend_history[pressure_trend_next];
+	const float pressure_change = pressure_hpa - oldest_pressure;
+	if (pressure_change <= -3.0f) {
+		if (isfinite(humidity) && humidity >= 75.0f) {
+			snprintf(weather_summary, sizeof(weather_summary),
+						 "Sinal de chuva: pressao caiu %.1f hPa/3 h; umidade %.0f%%",
+					 -pressure_change, humidity);
+			weather_summary_color = 0xEF4444;
+		} else {
+			snprintf(weather_summary, sizeof(weather_summary),
+					 "Pressao caiu %.1f hPa/3 h; chuva incerta", -pressure_change);
+			weather_summary_color = 0xF59E0B;
+		}
+	} else if (pressure_change <= -1.5f) {
+		snprintf(weather_summary, sizeof(weather_summary),
+					 "Pressao caindo %.1f hPa/3 h; observe o tempo", -pressure_change);
+		weather_summary_color = 0xF59E0B;
+	} else if (pressure_change >= 1.5f) {
+		snprintf(weather_summary, sizeof(weather_summary),
+					 "Pressao subindo %.1f hPa/3 h", pressure_change);
+		weather_summary_color = COLOR_CO2;
+	} else {
+		snprintf(weather_summary, sizeof(weather_summary),
+					 "Pressao estavel nas ultimas 3 h");
+		weather_summary_color = COLOR_GRAY;
 	}
 }
 
@@ -827,9 +960,24 @@ void ui_update_sensors(
 		light2};
 	memcpy(current_values, values, sizeof(current_values));
 	has_sensor_values = true;
+	if (isfinite(pressure)) {
+		add_pressure_trend_sample(pressure, humidity);
+	}
 
 	// Valores numéricos
 	for (uint8_t i = 0; i < 6; i++) {
+		const uint32_t value_color = sensor_value_color(i, values[i]);
+		lv_obj_set_style_text_color(sensor_value[i], lv_color_hex(value_color), 0);
+		lv_obj_set_style_text_color(sensor_title[i], lv_color_hex(value_color), 0);
+		lv_obj_set_style_text_color(sensor_unit[i], lv_color_hex(value_color), 0);
+		if (i == 0) {
+			lv_obj_set_style_border_color(thermometer_stem, lv_color_hex(value_color), 0);
+			lv_obj_set_style_bg_color(thermometer_bulb, lv_color_hex(value_color), 0);
+			lv_obj_set_style_bg_color(thermometer_mercury, lv_color_hex(value_color), 0);
+		} else {
+			lv_obj_set_style_text_color(sensor_icon[i], lv_color_hex(value_color), 0);
+		}
+		update_condition_icon(i, values[i]);
 		if (isfinite(values[i])) {
 			lv_label_set_text_fmt(
 				sensor_value[i],
@@ -860,7 +1008,9 @@ void ui_update_sensors(
 
 void ui_update_diagnostics(const float measured[6], const float temperatures[2],
 							  uint16_t backlight, uint8_t bmp_address,
-							  const char* ip_address) {
+							  const char* ip_address, float battery_adc_voltage,
+							  float battery_voltage, uint8_t battery_percent,
+							  bool battery_valid) {
 	if (diagnostic_values == nullptr || update_active || measured == nullptr ||
 		temperatures == nullptr) {
 		return;
@@ -875,14 +1025,19 @@ void ui_update_diagnostics(const float measured[6], const float temperatures[2],
 		"Temperatura BMP: %.1f C | AHT: %.1f C\n"
 		"Umidade: %.1f %% | Pressao: %.1f hPa\n"
 		"CO2: %.0f ppm\n"
-		"Luz 01: %.1f lux | Luz 02: %.1f lux\n\n"
-		"Backlight: GPIO %u | nivel %u/15",
+		"Luz lateral: %.1f lux | Luz superior: %.1f lux\n"
+		"Bateria ADC GPIO %u: %.3f V\n"
+		"Vbat = %.3f x %.2f = %.3f V | carga %u%% %s\n\n"
+		"Backlight: GPIO %u | nivel %u/255",
 		(ip_address != nullptr && ip_address[0] != '\0') ? ip_address : "--",
 		SENSOR_I2C_SDA, SENSOR_I2C_SCL, bmp_address,
 		BOARD_I2C_SDA, BOARD_I2C_SCL,
 		MHZ19_RX_PIN, MHZ19_TX_PIN,
 		temperatures[0], temperatures[1], measured[5], measured[1] / 100.0f,
-		measured[4], measured[3], measured[2], DISPLAY_BACKLIGHT_PIN, backlight);
+		measured[4], measured[3], measured[2], BOARD_BATTERY_ADC_PIN,
+		battery_adc_voltage, battery_adc_voltage, BOARD_BATTERY_DIVIDER_RATIO,
+		battery_voltage, battery_percent, battery_valid ? "OK" : "INVALIDA",
+		DISPLAY_BACKLIGHT_PIN, backlight);
 }
 
 // =====================================================

@@ -163,8 +163,8 @@ String SendbaseHTML() {
   html.replace("%TEMP_CAIXA%", String(tempetura[0]));
   html.replace("%TEMP_ESP%", String(temperatureRead()));
   html.replace("%PRESSAO%", String(medido[1]));
-  html.replace("%LUZ1%", String(medido[2]));
-  html.replace("%LUZ2%", String(medido[3]));
+  html.replace("%LUZ_LATERAL%", String(medido[3]));
+  html.replace("%LUZ_SUPERIOR%", String(medido[2]));
   html.replace("%CO2%", String(medido[4]));
   html.replace("%HUMIDADE%", String(medido[5]));
   return html;
@@ -177,8 +177,8 @@ String SendPrometheusHTML() {
   html.replace("%TEMP_CAIXA%", String(tempetura[0]));
   html.replace("%TEMP_ESP%", String(temperatureRead()));
   html.replace("%PRESSAO%", String(medido[1]));
-  html.replace("%LUZ1%", String(medido[2]));
-  html.replace("%LUZ2%", String(medido[3]));
+  html.replace("%LUZ_LATERAL%", String(medido[3]));
+  html.replace("%LUZ_SUPERIOR%", String(medido[2]));
   html.replace("%CO2%", String(medido[4]));
   html.replace("%HUMIDADE%", String(medido[5]));
   return html;

@@ -15,7 +15,6 @@ constexpr uint8_t TOUCH_READ_LENGTH = 8;
 constexpr uint8_t TOUCH_COMMAND_LENGTH = 11;
 constexpr uint8_t DRAW_BUFFER_LINES = 24;
 constexpr uint8_t BATTERY_ADC_SAMPLES = 16;
-constexpr float BATTERY_DIVIDER_RATIO = 1.33f;
 
 Arduino_DataBus* qspi = new Arduino_ESP32QSPI(
     DISPLAY_QSPI_CS,
@@ -157,7 +156,13 @@ bool display_board_init() {
   pinMode(BOARD_BATTERY_ADC_PIN, INPUT);
 
   pinMode(DISPLAY_BACKLIGHT_PIN, OUTPUT);
-  digitalWrite(DISPLAY_BACKLIGHT_PIN, HIGH);
+  if (ledcSetup(DISPLAY_BACKLIGHT_LEDC_CHANNEL,
+                DISPLAY_BACKLIGHT_PWM_FREQUENCY,
+                DISPLAY_BACKLIGHT_PWM_RESOLUTION) == 0) {
+    Serial.println("Falha ao configurar PWM LEDC do backlight");
+    return false;
+  }
+  ledcAttachPin(DISPLAY_BACKLIGHT_PIN, DISPLAY_BACKLIGHT_LEDC_CHANNEL);
 
   if (!canvas->begin()) {
     Serial.println("JC3248W535C display initialization failed");
@@ -189,17 +194,18 @@ void display_board_set_backlight(uint8_t brightness) {
 	if (brightness > DISPLAY_BACKLIGHT_MAX_LEVEL) {
 		brightness = DISPLAY_BACKLIGHT_MAX_LEVEL;
 	}
-	const uint8_t pwm_duty =
-		(static_cast<uint16_t>(brightness) * 255U) / DISPLAY_BACKLIGHT_MAX_LEVEL;
-	analogWrite(DISPLAY_BACKLIGHT_PIN, pwm_duty);
+	ledcWrite(DISPLAY_BACKLIGHT_LEDC_CHANNEL, brightness);
 }
 
-float display_board_read_battery_voltage() {
+float display_board_read_battery_voltage(float* adc_voltage_out) {
   uint32_t millivolts_sum = 0;
   for (uint8_t i = 0; i < BATTERY_ADC_SAMPLES; ++i) {
     millivolts_sum += analogReadMilliVolts(BOARD_BATTERY_ADC_PIN);
   }
   const float adc_voltage = millivolts_sum /
       (1000.0f * BATTERY_ADC_SAMPLES);
-  return adc_voltage * BATTERY_DIVIDER_RATIO;
+  if (adc_voltage_out != nullptr) {
+    *adc_voltage_out = adc_voltage;
+  }
+  return adc_voltage * BOARD_BATTERY_DIVIDER_RATIO;
 }

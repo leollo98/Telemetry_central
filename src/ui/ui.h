@@ -14,7 +14,9 @@ void ui_update_sensors(
 	float light1,
 	float light2);
 void ui_update_diagnostics(const float measured[6], const float temperatures[2],
-	uint16_t backlight, uint8_t bmp_address, const char* ip_address);
+	uint16_t backlight, uint8_t bmp_address, const char* ip_address,
+	float battery_adc_voltage, float battery_voltage, uint8_t battery_percent,
+	bool battery_valid);
 
 void ui_set_status(bool online, int8_t rssi);
 void ui_set_ip_address(const char* ip_address);
