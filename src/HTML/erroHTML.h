@@ -1,76 +1,25 @@
+#pragma once
+
 const char ERROR_HTML[] = R"rawliteral(
 <!DOCTYPE html>
-<html>
-
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, user-scalable=no">
-
-  <title>Sensors Control</title>
-
-  <style>
-    html {
-      font-family: Helvetica;
-      display: inline-block;
-      margin: 0px auto;
-      text-align: center;
-    }
-
-    body {
-      margin-top: 50px;
-    }
-
-    h1 {
-      color: #444444;
-      margin: 50px auto 30px;
-    }
-
-    h3 {
-      color: #444444;
-      margin-bottom: 50px;
-    }
-
-    .button {
-      display: block;
-      width: 80px;
-      background-color: #3498db;
-      border: none;
-      color: white;
-      padding: 16px 32px;
-      text-decoration: none;
-      font-size: 100px;
-      margin: 0px auto 35px;
-      cursor: pointer;
-      border-radius: 4px;
-    }
-
-    .button-on {
-      background-color: #3498db;
-    }
-
-    .button-on:active {
-      background-color: #2980b9;
-    }
-
-    .button-off {
-      background-color: #34495e;
-    }
-
-    .button-off:active {
-      background-color: #2c3e50;
-    }
-
-    p {
-      font-size: 14px;
-      color: #888;
-      margin-bottom: 10px;
-    }
-  </style>
-
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parâmetro inválido | Central de Sensores</title>
+  %WEB_STYLE%
 </head>
-
 <body>
-  <h1>ESP32 Web Server</h1>
-  <h3>Parametro fora de limite:</h3>
+  %WEB_NAV%
+  <main class="container">
+    <section class="page-heading">
+      <p class="eyebrow">Não foi possível salvar</p>
+      <h1>Parâmetro fora do limite</h1>
+      <p class="subtitle">Confira os valores informados e tente novamente.</p>
+    </section>
+    <a class="button" href="/">Voltar ao painel</a>
+  </main>
+  %WEB_SCRIPT%
+</body>
+</html>
 )rawliteral";

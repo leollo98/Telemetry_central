@@ -1,33 +1,34 @@
+#pragma once
+
 const char BASE_HTML[] = R"rawliteral(
 <!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
-    <meta name="viewport" http-equiv="refresh" content="5" charset="utf-8" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Sensors Control</title>
-    <style>
-        html { font-family: Helvetica; display: inline-block; margin: 0px auto; text-align: center; }
-        body { margin-top: 50px; }
-        h1 { color: #444444; margin: 50px auto 30px; }
-        h3 { color: #444444; margin-bottom: 50px; }
-        .button { display: block; width: 80px; background-color: #3498db; border: none; color: white; padding: 13px 30px; text-decoration: none; font-size: 25px; margin: 0px auto 35px; cursor: pointer; border-radius: 4px; }
-        .button-on { background-color: #3498db; }
-        .button-on:active { background-color: #2980b9; }
-        .button-off { background-color: #34495e; }
-        .button-off:active { background-color: #2c3e50; }
-        p { font-size: 14px; color: #888; margin-bottom: 10px; }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel | Central de Sensores</title>
+  %WEB_STYLE%
 </head>
 <body>
-    <h1>ESP32 Web Server</h1>
-    <h3>Sensores:</h3>
-    <h4>Temperatura quarto: </h4><h3>%TEMP_QUARTO%</h3>
-    <h4>Temperatura caixa: </h4><h3>%TEMP_CAIXA%</h3>
-    <h4>Temperatura ESP32: </h4><h3>%TEMP_ESP%</h3>
-    <h4>Pressão: </h4><h3>%PRESSAO% Pa</h3>
-    <h4>Luz lateral: </h4><h3>%LUZ_LATERAL% Lux</h3>
-    <h4>Luz superior: </h4><h3>%LUZ_SUPERIOR% Lux</h3>
-    <h4>CO2: </h4><h3>%CO2% ppm</h3>
-    <h4>Humidade: </h4><h3>%HUMIDADE%</h3>
+  %WEB_NAV%
+  <main class="container">
+    <section class="page-heading">
+      <p class="eyebrow">Monitoramento ao vivo</p>
+      <h1>Painel ambiental</h1>
+      <p class="subtitle">Leituras atuais dos sensores conectados a esta central.</p>
+    </section>
+    <section class="grid" aria-label="Leituras dos sensores">
+      <article class="card"><div class="metric-label">Temperatura do quarto</div><div class="metric-value"><span data-status="temp_quarto" data-decimals="1">%TEMP_QUARTO%</span> <span class="metric-unit">°C</span></div></article>
+      <article class="card"><div class="metric-label">Temperatura da caixa</div><div class="metric-value"><span data-status="temp_caixa" data-decimals="1">%TEMP_CAIXA%</span> <span class="metric-unit">°C</span></div></article>
+      <article class="card"><div class="metric-label">Temperatura do ESP32</div><div class="metric-value"><span data-status="temp_esp" data-decimals="1">%TEMP_ESP%</span> <span class="metric-unit">°C</span></div></article>
+      <article class="card"><div class="metric-label">Pressão atmosférica</div><div class="metric-value"><span data-status="pressao" data-decimals="0">%PRESSAO%</span> <span class="metric-unit">Pa</span></div></article>
+      <article class="card"><div class="metric-label">Luz lateral</div><div class="metric-value"><span data-status="luz_lateral" data-decimals="1">%LUZ_LATERAL%</span> <span class="metric-unit">lux</span></div></article>
+      <article class="card"><div class="metric-label">Luz superior</div><div class="metric-value"><span data-status="luz_superior" data-decimals="1">%LUZ_SUPERIOR%</span> <span class="metric-unit">lux</span></div></article>
+      <article class="card"><div class="metric-label">Dióxido de carbono</div><div class="metric-value"><span data-status="co2" data-decimals="0">%CO2%</span> <span class="metric-unit">ppm</span></div></article>
+      <article class="card"><div class="metric-label">Umidade</div><div class="metric-value"><span data-status="umidade" data-decimals="1">%HUMIDADE%</span> <span class="metric-unit">%</span></div></article>
+    </section>
+  </main>
+  %WEB_SCRIPT%
 </body>
 </html>
 )rawliteral";

@@ -9,6 +9,7 @@
 
 #include <HTML/alarmHTML.h>
 #include <HTML/baseHTML.h>
+#include <HTML/commonHTML.h>
 #include <HTML/erroHTML.h>
 #include <HTML/ledHTML.h>
 #include <HTML/prometheusHTML.h>

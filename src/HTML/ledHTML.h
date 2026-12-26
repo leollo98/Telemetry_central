@@ -1,37 +1,53 @@
+#pragma once
+
 const char LED_HTML[] = R"rawliteral(
 <!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
-    <meta name="viewport" charset="utf-8" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Sensors Control</title>
-    <style>
-        html { font-family: Helvetica; display: inline-block; margin: 0px auto; text-align: center; }
-        body { margin-top: 50px; }
-        h1 { color: #444444; margin: 50px auto 30px; }
-        h3 { color: #444444; margin-bottom: 50px; }
-        .button { display: block; width: 80px; background-color: #3498db; border: none; color: white; padding: 16px 32px; text-decoration: none; font-size: 100px; margin: 0px auto 35px; cursor: pointer; border-radius: 4px; }
-        .button-on { background-color: #3498db; }
-        .button-on:active { background-color: #2980b9; }
-        .button-off { background-color: #34495e; }
-        .button-off:active { background-color: #2c3e50; }
-        p { font-size: 14px; color: #888; margin-bottom: 10px; }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LEDs | Central de Sensores</title>
+  %WEB_STYLE%
 </head>
 <body>
-    <h1>ESP32 Web Server</h1>
-    <h3>LED:</h3>
-    <p><a href="/led?F%LED_F_STATE%=1"><button class="button-%LED_F_BUTTON%">%LED_F_LABEL%</button></a></p>
-    <p><a href="/led?O%LED_O_STATE%=1"><button class="button-%LED_O_BUTTON%">%LED_O_LABEL%</button></a></p>
-    <form action="/led">
-        Hue (0-360): <input type="text" name="hue" value="%HUE%">
-        Saturação (0-100): <input type="text" name="sat" value="%SAT%">
-        Intensidade (0-100): <input type="text" name="int" value="%INT%">
-        <input type="submit" value="Submit">
-    </form>
-    <p>date: %DATE%</p>
-    <p>Potencia atual: %POTENCIA_ATUAL%</p>
-    <p>Vezes atual: %VEZES_ATUAL%</p>
-    <p>duração atual: %DURACAO_ATUAL%</p>
+  %WEB_NAV%
+  <main class="container">
+    <section class="page-heading">
+      <p class="eyebrow">Controle de iluminação</p>
+      <h1>LEDs</h1>
+      <p class="subtitle">Altere o modo de operação e ajuste a cor e intensidade.</p>
+    </section>
+    <section class="grid">
+      <article class="card">
+        <div class="metric-label">Iluminação automática</div>
+        <div class="metric-value" style="font-size:20px"><span data-status="led_auto" data-format="onoff">%LED_F_LABEL%</span></div>
+        <div class="actions"><a class="button button-%LED_F_BUTTON%" data-async href="/led?F%LED_F_STATE%=1">Alternar automático</a></div>
+      </article>
+      <article class="card">
+        <div class="metric-label">Controle manual</div>
+        <div class="metric-value" style="font-size:20px"><span data-status="led_override" data-format="override">%LED_O_LABEL%</span></div>
+        <div class="actions"><a class="button button-%LED_O_BUTTON%" data-async href="/led?O%LED_O_STATE%=1">Alternar controle manual</a></div>
+      </article>
+    </section>
+    <section class="card section">
+      <h2>Cor e intensidade</h2>
+      <form action="/led" data-async>
+        <div class="form-grid">
+          <label>Matiz (0–360°)<input type="number" name="hue" min="0" max="360" value="%HUE%" required></label>
+          <label>Saturação (0–100%)<input type="number" name="sat" min="0" max="100" value="%SAT%" required></label>
+          <label>Intensidade (0–100%)<input type="number" name="int" min="0" max="100" value="%INT%" required></label>
+        </div>
+        <div class="actions"><input type="submit" value="Aplicar ajustes"></div>
+      </form>
+    </section>
+    <section class="card section">
+      <div class="status-row"><span>Horário</span><strong><span data-status="data_hora">%DATE%</span></strong></div>
+      <div class="status-row"><span>Potência atual</span><strong><span data-status="potencia_atual">%POTENCIA_ATUAL%</span>%</strong></div>
+      <div class="status-row"><span>Etapa atual</span><strong data-status="etapa_atual">%VEZES_ATUAL%</strong></div>
+      <div class="status-row"><span>Duração configurada</span><strong><span data-status="duracao_atual">%DURACAO_ATUAL%</span> min</strong></div>
+    </section>
+  </main>
+  %WEB_SCRIPT%
 </body>
 </html>
 )rawliteral";
