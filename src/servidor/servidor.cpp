@@ -1,6 +1,7 @@
 #include <servidor/servidor.h>
 
 #include <math.h>
+#include <stdio.h>
 #include <time.h>
 
 AsyncWebServer server(80);
@@ -21,6 +22,8 @@ uint8_t alarme = 0;
 bool started = false;
 uint64_t vezes = 0;
 
+String SendERRORHTML();
+
 namespace {
 uint8_t currentPowerPercent() {
   const uint8_t fade_minutes = horarioLuz[alarme][2];
@@ -36,7 +39,14 @@ void appendJsonFloat(String& json, const char* key, float value,
   json += '"';
   json += key;
   json += "\":";
-  json += isfinite(value) ? String(value, decimals) : String("null");
+  if (isfinite(value)) {
+    char formatted[32];
+    snprintf(formatted, sizeof(formatted), "%.*f", decimals,
+             static_cast<double>(value));
+    json += formatted;
+  } else {
+    json += "null";
+  }
 }
 
 void appendJsonUInt(String& json, const char* key, uint64_t value) {
